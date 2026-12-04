@@ -84,7 +84,7 @@ spec:
       api:
         image:
           name: fluxer-api
-          digest: sha256:d0bd57f724e386437c24687492d8aa40b63593a28b569763c7f8f0f08b42699b
+          digest: sha256:4ca30dadd7e94f3382e1ae11773672e110282eb273515e3fa89d1c0bf2254506
         replicas: 1
         minReadySeconds: 15
         terminationGracePeriodSeconds: 90
