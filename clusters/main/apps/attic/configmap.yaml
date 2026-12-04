@@ -27,4 +27,4 @@ data:
 
     [garbage-collection]
     interval = "12 hours"
-    default-retention-period = "1 month"
+    default-retention-period = "14 days"
