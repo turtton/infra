@@ -6,13 +6,13 @@
       "Deployment/admin": {
         "admin": {
           "config_descriptor": {
-            "digest": "sha256:0293cf49f9ac677ed8018110bd60fb40cfe5490b2af7ad21156d1e9e23daa5bd",
-            "size": 5207
+            "digest": "sha256:00d4be45b7e57980760d86be8aff989be4ca01dc974425aa0ae8b09275e57215",
+            "size": 5220
           },
-          "digest": "sha256:00178597e9ba72de3fceb416ef6550b1e6867b0d066a5e4bdf13b6ca5cdb0ae0",
+          "digest": "sha256:2008a3c9584744de0327fdd2675a1644748c242a1d913a4066a918dadd9d6eaa",
           "repository": "ghcr.io/fluxerapp/fluxer-admin",
           "runtime": {
-            "build_version": "2026.1104.211947",
+            "build_version": "2026.1203.200051",
             "command": [
               "/usr/local/bin/fluxer-admin"
             ],
@@ -20,7 +20,7 @@
             "user": "65532:65532",
             "working_dir": "/usr/local/bin"
           },
-          "source_revision": "0cbc0253857d3fd706fe1b07d8376e16dced21da",
+          "source_revision": "9b467081e492729709e361b8614db54770f520bb",
           "tag": "v1"
         }
       }
@@ -29,13 +29,13 @@
       "Deployment/api": {
         "api": {
           "config_descriptor": {
-            "digest": "sha256:179b25d9b69618fba8be1196e1f2db8045aabda101a0e74fba3f1f5af12f3d04",
-            "size": 10839
+            "digest": "sha256:d10145841f40de9b455ff0c2dc17f3b1dd878b983d2672a0b4fc2da2fe4e5926",
+            "size": 10851
           },
-          "digest": "sha256:d0bd57f724e386437c24687492d8aa40b63593a28b569763c7f8f0f08b42699b",
+          "digest": "sha256:4ca30dadd7e94f3382e1ae11773672e110282eb273515e3fa89d1c0bf2254506",
           "repository": "ghcr.io/fluxerapp/fluxer-api",
           "runtime": {
-            "build_version": "2026.1104.211957",
+            "build_version": "2026.1203.200034",
             "command": [
               "node",
               "dist/AppEntrypoint.js"
@@ -46,7 +46,7 @@
             "user": "65532:65532",
             "working_dir": "/usr/src/app/fluxer_api"
           },
-          "source_revision": "0cbc0253857d3fd706fe1b07d8376e16dced21da",
+          "source_revision": "9b467081e492729709e361b8614db54770f520bb",
           "tag": "v1"
         }
       }
@@ -55,13 +55,13 @@
       "Deployment/app-proxy": {
         "app-proxy": {
           "config_descriptor": {
-            "digest": "sha256:2eae094587c7a095db628ccbcd8aa69f9bc165c7cababb5a8b896d10934f57ef",
-            "size": 7313
+            "digest": "sha256:bd0cc6deaad56fa66b712ea32e752c1e73e47efa2e5be40c13c1c2107b147197",
+            "size": 7311
           },
-          "digest": "sha256:f31be544d2e3b14233565a7c32df275ee292bfbf1a42f5ab3bc77ff0850c6de7",
+          "digest": "sha256:be0f170b9cccf40044017ac3eff0447b4d2d60af38a9942950a3cc794c829125",
           "repository": "ghcr.io/fluxerapp/fluxer-app-proxy-self-hosted",
           "runtime": {
-            "build_version": "2026.1104.211951",
+            "build_version": "2026.1124.195247",
             "command": [
               "/usr/local/bin/fluxer-app-proxy"
             ],
@@ -69,7 +69,7 @@
             "user": "65532:65532",
             "working_dir": "/srv/app"
           },
-          "source_revision": "0cbc0253857d3fd706fe1b07d8376e16dced21da",
+          "source_revision": "2e7775d123087dae09aa14b4c886518f86cb421a",
           "tag": "v1"
         }
       }
@@ -78,13 +78,13 @@
       "Deployment/gateway": {
         "gateway": {
           "config_descriptor": {
-            "digest": "sha256:faf76d39dc007fc9fe7860ce3439294376e0bdf052a809598c8979fbf4508762",
-            "size": 9457
+            "digest": "sha256:f4649f132f5fb2d911549509e9aa4d02c52b055c45082deb6307d5521d311897",
+            "size": 9802
           },
-          "digest": "sha256:034bdab4dd51160644a29bff8852c1da5370377f6e53b12459be3a323999443f",
+          "digest": "sha256:792ffebb5c4d22f8b1313c1ca6088e5c4a130793496524f0d4e917906de07d2e",
           "repository": "ghcr.io/fluxerapp/fluxer-gateway",
           "runtime": {
-            "build_version": "2026.1104.211939",
+            "build_version": "2026.1203.194654",
             "command": null,
             "entrypoint": [
               "/opt/fluxer_gateway/bin/docker_entrypoint.sh"
@@ -92,20 +92,20 @@
             "user": "65532:65532",
             "working_dir": "/opt/fluxer_gateway"
           },
-          "source_revision": "0cbc0253857d3fd706fe1b07d8376e16dced21da",
+          "source_revision": "2d0168f8d2f756dc46cb8a2d31fa6432797411a5",
           "tag": "v1"
         }
       },
       "StatefulSet/gateway-calls": {
         "gateway": {
           "config_descriptor": {
-            "digest": "sha256:faf76d39dc007fc9fe7860ce3439294376e0bdf052a809598c8979fbf4508762",
-            "size": 9457
+            "digest": "sha256:f4649f132f5fb2d911549509e9aa4d02c52b055c45082deb6307d5521d311897",
+            "size": 9802
           },
-          "digest": "sha256:034bdab4dd51160644a29bff8852c1da5370377f6e53b12459be3a323999443f",
+          "digest": "sha256:792ffebb5c4d22f8b1313c1ca6088e5c4a130793496524f0d4e917906de07d2e",
           "repository": "ghcr.io/fluxerapp/fluxer-gateway",
           "runtime": {
-            "build_version": "2026.1104.211939",
+            "build_version": "2026.1203.194654",
             "command": null,
             "entrypoint": [
               "/opt/fluxer_gateway/bin/docker_entrypoint.sh"
@@ -113,20 +113,20 @@
             "user": "65532:65532",
             "working_dir": "/opt/fluxer_gateway"
           },
-          "source_revision": "0cbc0253857d3fd706fe1b07d8376e16dced21da",
+          "source_revision": "2d0168f8d2f756dc46cb8a2d31fa6432797411a5",
           "tag": "v1"
         }
       },
       "StatefulSet/gateway-guilds": {
         "gateway": {
           "config_descriptor": {
-            "digest": "sha256:faf76d39dc007fc9fe7860ce3439294376e0bdf052a809598c8979fbf4508762",
-            "size": 9457
+            "digest": "sha256:f4649f132f5fb2d911549509e9aa4d02c52b055c45082deb6307d5521d311897",
+            "size": 9802
           },
-          "digest": "sha256:034bdab4dd51160644a29bff8852c1da5370377f6e53b12459be3a323999443f",
+          "digest": "sha256:792ffebb5c4d22f8b1313c1ca6088e5c4a130793496524f0d4e917906de07d2e",
           "repository": "ghcr.io/fluxerapp/fluxer-gateway",
           "runtime": {
-            "build_version": "2026.1104.211939",
+            "build_version": "2026.1203.194654",
             "command": null,
             "entrypoint": [
               "/opt/fluxer_gateway/bin/docker_entrypoint.sh"
@@ -134,20 +134,20 @@
             "user": "65532:65532",
             "working_dir": "/opt/fluxer_gateway"
           },
-          "source_revision": "0cbc0253857d3fd706fe1b07d8376e16dced21da",
+          "source_revision": "2d0168f8d2f756dc46cb8a2d31fa6432797411a5",
           "tag": "v1"
         }
       },
       "StatefulSet/gateway-presence": {
         "gateway": {
           "config_descriptor": {
-            "digest": "sha256:faf76d39dc007fc9fe7860ce3439294376e0bdf052a809598c8979fbf4508762",
-            "size": 9457
+            "digest": "sha256:f4649f132f5fb2d911549509e9aa4d02c52b055c45082deb6307d5521d311897",
+            "size": 9802
           },
-          "digest": "sha256:034bdab4dd51160644a29bff8852c1da5370377f6e53b12459be3a323999443f",
+          "digest": "sha256:792ffebb5c4d22f8b1313c1ca6088e5c4a130793496524f0d4e917906de07d2e",
           "repository": "ghcr.io/fluxerapp/fluxer-gateway",
           "runtime": {
-            "build_version": "2026.1104.211939",
+            "build_version": "2026.1203.194654",
             "command": null,
             "entrypoint": [
               "/opt/fluxer_gateway/bin/docker_entrypoint.sh"
@@ -155,20 +155,20 @@
             "user": "65532:65532",
             "working_dir": "/opt/fluxer_gateway"
           },
-          "source_revision": "0cbc0253857d3fd706fe1b07d8376e16dced21da",
+          "source_revision": "2d0168f8d2f756dc46cb8a2d31fa6432797411a5",
           "tag": "v1"
         }
       },
       "StatefulSet/gateway-push": {
         "gateway": {
           "config_descriptor": {
-            "digest": "sha256:faf76d39dc007fc9fe7860ce3439294376e0bdf052a809598c8979fbf4508762",
-            "size": 9457
+            "digest": "sha256:f4649f132f5fb2d911549509e9aa4d02c52b055c45082deb6307d5521d311897",
+            "size": 9802
           },
-          "digest": "sha256:034bdab4dd51160644a29bff8852c1da5370377f6e53b12459be3a323999443f",
+          "digest": "sha256:792ffebb5c4d22f8b1313c1ca6088e5c4a130793496524f0d4e917906de07d2e",
           "repository": "ghcr.io/fluxerapp/fluxer-gateway",
           "runtime": {
-            "build_version": "2026.1104.211939",
+            "build_version": "2026.1203.194654",
             "command": null,
             "entrypoint": [
               "/opt/fluxer_gateway/bin/docker_entrypoint.sh"
@@ -176,20 +176,20 @@
             "user": "65532:65532",
             "working_dir": "/opt/fluxer_gateway"
           },
-          "source_revision": "0cbc0253857d3fd706fe1b07d8376e16dced21da",
+          "source_revision": "2d0168f8d2f756dc46cb8a2d31fa6432797411a5",
           "tag": "v1"
         }
       },
       "StatefulSet/gateway-sessions": {
         "gateway": {
           "config_descriptor": {
-            "digest": "sha256:faf76d39dc007fc9fe7860ce3439294376e0bdf052a809598c8979fbf4508762",
-            "size": 9457
+            "digest": "sha256:f4649f132f5fb2d911549509e9aa4d02c52b055c45082deb6307d5521d311897",
+            "size": 9802
           },
-          "digest": "sha256:034bdab4dd51160644a29bff8852c1da5370377f6e53b12459be3a323999443f",
+          "digest": "sha256:792ffebb5c4d22f8b1313c1ca6088e5c4a130793496524f0d4e917906de07d2e",
           "repository": "ghcr.io/fluxerapp/fluxer-gateway",
           "runtime": {
-            "build_version": "2026.1104.211939",
+            "build_version": "2026.1203.194654",
             "command": null,
             "entrypoint": [
               "/opt/fluxer_gateway/bin/docker_entrypoint.sh"
@@ -197,7 +197,7 @@
             "user": "65532:65532",
             "working_dir": "/opt/fluxer_gateway"
           },
-          "source_revision": "0cbc0253857d3fd706fe1b07d8376e16dced21da",
+          "source_revision": "2d0168f8d2f756dc46cb8a2d31fa6432797411a5",
           "tag": "v1"
         }
       }
@@ -206,13 +206,13 @@
       "Deployment/media-proxy": {
         "media-proxy": {
           "config_descriptor": {
-            "digest": "sha256:53772d9d2705b8d7839cd25d13c5453109db397d856012b05332dcb273e511ab",
-            "size": 9110
+            "digest": "sha256:99f8d1df11020db9d1bd9c3a60f5e146fc8028b0e79a8cfda56d5d101f140389",
+            "size": 9099
           },
-          "digest": "sha256:60a4ff231d7b8ad2a4c83cc8265a584189bd95bb86dca9949c8fd8775b1efa0e",
+          "digest": "sha256:3c762f25ed19013f271b77f656c0bca54ad0fd1ea78d7f02118f195c0c392905",
           "repository": "ghcr.io/fluxerapp/fluxer-media-proxy",
           "runtime": {
-            "build_version": "2026.1104.191828",
+            "build_version": "2026.1203.43207",
             "command": [
               "/usr/local/bin/fluxer-media-proxy"
             ],
@@ -223,20 +223,20 @@
             "user": "10001:10001",
             "working_dir": "/var/lib/fluxer"
           },
-          "source_revision": "aa73d1e3451815530490e5e713ec0a66284c06a0",
+          "source_revision": "49cb1b2c426559f461caad95a2968044c7f0fe02",
           "tag": "v1"
         }
       },
       "Deployment/static-proxy": {
         "static-proxy": {
           "config_descriptor": {
-            "digest": "sha256:53772d9d2705b8d7839cd25d13c5453109db397d856012b05332dcb273e511ab",
-            "size": 9110
+            "digest": "sha256:99f8d1df11020db9d1bd9c3a60f5e146fc8028b0e79a8cfda56d5d101f140389",
+            "size": 9099
           },
-          "digest": "sha256:60a4ff231d7b8ad2a4c83cc8265a584189bd95bb86dca9949c8fd8775b1efa0e",
+          "digest": "sha256:3c762f25ed19013f271b77f656c0bca54ad0fd1ea78d7f02118f195c0c392905",
           "repository": "ghcr.io/fluxerapp/fluxer-media-proxy",
           "runtime": {
-            "build_version": "2026.1104.191828",
+            "build_version": "2026.1203.43207",
             "command": [
               "/usr/local/bin/fluxer-media-proxy"
             ],
@@ -247,7 +247,7 @@
             "user": "10001:10001",
             "working_dir": "/var/lib/fluxer"
           },
-          "source_revision": "aa73d1e3451815530490e5e713ec0a66284c06a0",
+          "source_revision": "49cb1b2c426559f461caad95a2968044c7f0fe02",
           "tag": "v1"
         }
       }
@@ -256,13 +256,13 @@
       "Deployment/messages": {
         "router": {
           "config_descriptor": {
-            "digest": "sha256:514fc89258c0d21e978aa9f14ec2ff73dda275d0d76444660e4a5e7378cd8813",
-            "size": 4935
+            "digest": "sha256:78a86b2af105bfe9931801dc4b3323d264260218076b8a113065b5c3542080ed",
+            "size": 4920
           },
-          "digest": "sha256:7a53964efce928dba6a4ad3d810eefce7ec96137b89c34a46ea87c4420665972",
+          "digest": "sha256:994f69edb035a09249ef3a9f5b24d3e1a43aba88ab1138274c6ec643690acc5d",
           "repository": "ghcr.io/fluxerapp/fluxer-messages",
           "runtime": {
-            "build_version": "2026.1104.191828",
+            "build_version": "2026.1203.43222",
             "command": [
               "/usr/local/bin/fluxer-messages"
             ],
@@ -270,20 +270,20 @@
             "user": "65532:65532",
             "working_dir": "/usr/local/bin"
           },
-          "source_revision": "aa73d1e3451815530490e5e713ec0a66284c06a0",
+          "source_revision": "49cb1b2c426559f461caad95a2968044c7f0fe02",
           "tag": "v1"
         }
       },
       "StatefulSet/messages-shard": {
         "shard": {
           "config_descriptor": {
-            "digest": "sha256:514fc89258c0d21e978aa9f14ec2ff73dda275d0d76444660e4a5e7378cd8813",
-            "size": 4935
+            "digest": "sha256:78a86b2af105bfe9931801dc4b3323d264260218076b8a113065b5c3542080ed",
+            "size": 4920
           },
-          "digest": "sha256:7a53964efce928dba6a4ad3d810eefce7ec96137b89c34a46ea87c4420665972",
+          "digest": "sha256:994f69edb035a09249ef3a9f5b24d3e1a43aba88ab1138274c6ec643690acc5d",
           "repository": "ghcr.io/fluxerapp/fluxer-messages",
           "runtime": {
-            "build_version": "2026.1104.191828",
+            "build_version": "2026.1203.43222",
             "command": [
               "/usr/local/bin/fluxer-messages"
             ],
@@ -291,7 +291,7 @@
             "user": "65532:65532",
             "working_dir": "/usr/local/bin"
           },
-          "source_revision": "aa73d1e3451815530490e5e713ec0a66284c06a0",
+          "source_revision": "49cb1b2c426559f461caad95a2968044c7f0fe02",
           "tag": "v1"
         }
       }
@@ -300,13 +300,13 @@
       "Deployment/snowflakes": {
         "router": {
           "config_descriptor": {
-            "digest": "sha256:472bcb1315c68f65b2e373e1c23e67bfb1d126c916526830c15fa753d017b6eb",
+            "digest": "sha256:d950a731b0239556abd19d56873b1d83e43443e923e79d17583add5bf3a49f15",
             "size": 4926
           },
-          "digest": "sha256:721ea50f520dec8cd041868947ef9d98d5007dd351f672612aa1e53cb7e03f82",
+          "digest": "sha256:29c3585e7d4c614d9c076d5f35830a0c7a62f7f8574a3f0dbaa1a107794c30a8",
           "repository": "ghcr.io/fluxerapp/fluxer-snowflakes",
           "runtime": {
-            "build_version": "2026.1104.191902",
+            "build_version": "2026.1203.43158",
             "command": [
               "/usr/local/bin/fluxer-snowflakes"
             ],
@@ -314,20 +314,20 @@
             "user": "65532:65532",
             "working_dir": "/usr/local/bin"
           },
-          "source_revision": "aa73d1e3451815530490e5e713ec0a66284c06a0",
+          "source_revision": "49cb1b2c426559f461caad95a2968044c7f0fe02",
           "tag": "v1"
         }
       },
       "StatefulSet/snowflakes-shard": {
         "shard": {
           "config_descriptor": {
-            "digest": "sha256:472bcb1315c68f65b2e373e1c23e67bfb1d126c916526830c15fa753d017b6eb",
+            "digest": "sha256:d950a731b0239556abd19d56873b1d83e43443e923e79d17583add5bf3a49f15",
             "size": 4926
           },
-          "digest": "sha256:721ea50f520dec8cd041868947ef9d98d5007dd351f672612aa1e53cb7e03f82",
+          "digest": "sha256:29c3585e7d4c614d9c076d5f35830a0c7a62f7f8574a3f0dbaa1a107794c30a8",
           "repository": "ghcr.io/fluxerapp/fluxer-snowflakes",
           "runtime": {
-            "build_version": "2026.1104.191902",
+            "build_version": "2026.1203.43158",
             "command": [
               "/usr/local/bin/fluxer-snowflakes"
             ],
@@ -335,7 +335,7 @@
             "user": "65532:65532",
             "working_dir": "/usr/local/bin"
           },
-          "source_revision": "aa73d1e3451815530490e5e713ec0a66284c06a0",
+          "source_revision": "49cb1b2c426559f461caad95a2968044c7f0fe02",
           "tag": "v1"
         }
       }
@@ -344,13 +344,13 @@
       "Deployment/unfurl": {
         "router": {
           "config_descriptor": {
-            "digest": "sha256:c1f75d02365d604b966ec4ebeb14788e400354593834359c416d378fc0a485a4",
-            "size": 4935
+            "digest": "sha256:d5c34e56e8c0afdda0e38e010a89250010483fa4a08a9f9152db76d5ec848b15",
+            "size": 4926
           },
-          "digest": "sha256:29c4193164614b435de16e6ddbfe37b2281dd50cd9e032f7f76c0b1706baaf16",
+          "digest": "sha256:a63f3f8328715833701a8f9c6d173a37fc0c9e93bd5d3c88d65f56937e63a187",
           "repository": "ghcr.io/fluxerapp/fluxer-unfurl",
           "runtime": {
-            "build_version": "2026.1104.191836",
+            "build_version": "2026.1203.43130",
             "command": [
               "/usr/local/bin/fluxer-unfurl"
             ],
@@ -358,20 +358,20 @@
             "user": "65532:65532",
             "working_dir": "/usr/local/bin"
           },
-          "source_revision": "aa73d1e3451815530490e5e713ec0a66284c06a0",
+          "source_revision": "49cb1b2c426559f461caad95a2968044c7f0fe02",
           "tag": "v1"
         }
       },
       "StatefulSet/unfurl-shard": {
         "shard": {
           "config_descriptor": {
-            "digest": "sha256:c1f75d02365d604b966ec4ebeb14788e400354593834359c416d378fc0a485a4",
-            "size": 4935
+            "digest": "sha256:d5c34e56e8c0afdda0e38e010a89250010483fa4a08a9f9152db76d5ec848b15",
+            "size": 4926
           },
-          "digest": "sha256:29c4193164614b435de16e6ddbfe37b2281dd50cd9e032f7f76c0b1706baaf16",
+          "digest": "sha256:a63f3f8328715833701a8f9c6d173a37fc0c9e93bd5d3c88d65f56937e63a187",
           "repository": "ghcr.io/fluxerapp/fluxer-unfurl",
           "runtime": {
-            "build_version": "2026.1104.191836",
+            "build_version": "2026.1203.43130",
             "command": [
               "/usr/local/bin/fluxer-unfurl"
             ],
@@ -379,7 +379,7 @@
             "user": "65532:65532",
             "working_dir": "/usr/local/bin"
           },
-          "source_revision": "aa73d1e3451815530490e5e713ec0a66284c06a0",
+          "source_revision": "49cb1b2c426559f461caad95a2968044c7f0fe02",
           "tag": "v1"
         }
       }
@@ -388,13 +388,13 @@
       "Deployment/users": {
         "router": {
           "config_descriptor": {
-            "digest": "sha256:839d1f740696642b4b7f6ef489a5815586acb4b9c942cc30af9acc0d6566a74a",
-            "size": 4896
+            "digest": "sha256:7a07720e12089981d6992170bf6178ada4eaa5a33cec5b73e97c24c6e0523236",
+            "size": 4902
           },
-          "digest": "sha256:326dc2e497a154623b361563a05bb2d0ca792b8b09511cc7c7293a654811caef",
+          "digest": "sha256:3e737ded7d948fc3e1ce276922c54878658f660b85ca710ed3c3b52f1c3fa4bb",
           "repository": "ghcr.io/fluxerapp/fluxer-users",
           "runtime": {
-            "build_version": "2026.1104.191930",
+            "build_version": "2026.1203.43223",
             "command": [
               "/usr/local/bin/fluxer-users"
             ],
@@ -402,20 +402,20 @@
             "user": "65532:65532",
             "working_dir": "/usr/local/bin"
           },
-          "source_revision": "aa73d1e3451815530490e5e713ec0a66284c06a0",
+          "source_revision": "49cb1b2c426559f461caad95a2968044c7f0fe02",
           "tag": "v1"
         }
       },
       "StatefulSet/users-shard": {
         "shard": {
           "config_descriptor": {
-            "digest": "sha256:839d1f740696642b4b7f6ef489a5815586acb4b9c942cc30af9acc0d6566a74a",
-            "size": 4896
+            "digest": "sha256:7a07720e12089981d6992170bf6178ada4eaa5a33cec5b73e97c24c6e0523236",
+            "size": 4902
           },
-          "digest": "sha256:326dc2e497a154623b361563a05bb2d0ca792b8b09511cc7c7293a654811caef",
+          "digest": "sha256:3e737ded7d948fc3e1ce276922c54878658f660b85ca710ed3c3b52f1c3fa4bb",
           "repository": "ghcr.io/fluxerapp/fluxer-users",
           "runtime": {
-            "build_version": "2026.1104.191930",
+            "build_version": "2026.1203.43223",
             "command": [
               "/usr/local/bin/fluxer-users"
             ],
@@ -423,7 +423,7 @@
             "user": "65532:65532",
             "working_dir": "/usr/local/bin"
           },
-          "source_revision": "aa73d1e3451815530490e5e713ec0a66284c06a0",
+          "source_revision": "49cb1b2c426559f461caad95a2968044c7f0fe02",
           "tag": "v1"
         }
       }

@@ -78,7 +78,7 @@ spec:
       media-proxy:
         image:
           name: fluxer-media-proxy
-          digest: sha256:60a4ff231d7b8ad2a4c83cc8265a584189bd95bb86dca9949c8fd8775b1efa0e
+          digest: sha256:3c762f25ed19013f271b77f656c0bca54ad0fd1ea78d7f02118f195c0c392905
         replicas: 1
         minReadySeconds: 10
         terminationGracePeriodSeconds: 60
@@ -145,7 +145,7 @@ spec:
       static-proxy:
         image:
           name: fluxer-media-proxy
-          digest: sha256:60a4ff231d7b8ad2a4c83cc8265a584189bd95bb86dca9949c8fd8775b1efa0e
+          digest: sha256:3c762f25ed19013f271b77f656c0bca54ad0fd1ea78d7f02118f195c0c392905
         replicas: 1
         minReadySeconds: 10
         terminationGracePeriodSeconds: 60

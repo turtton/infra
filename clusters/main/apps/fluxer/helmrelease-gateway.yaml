@@ -259,7 +259,7 @@ spec:
       gateway:
         image:
           name: fluxer-gateway
-          digest: sha256:034bdab4dd51160644a29bff8852c1da5370377f6e53b12459be3a323999443f
+          digest: sha256:792ffebb5c4d22f8b1313c1ca6088e5c4a130793496524f0d4e917906de07d2e
         role: websocket
         replicas: 1
         buildVersion: v1
@@ -312,7 +312,7 @@ spec:
       gateway-calls:
         image:
           name: fluxer-gateway
-          digest: sha256:034bdab4dd51160644a29bff8852c1da5370377f6e53b12459be3a323999443f
+          digest: sha256:792ffebb5c4d22f8b1313c1ca6088e5c4a130793496524f0d4e917906de07d2e
         role: calls
         replicas: 1
         terminationGracePeriodSeconds: 45
@@ -341,7 +341,7 @@ spec:
       gateway-guilds:
         image:
           name: fluxer-gateway
-          digest: sha256:034bdab4dd51160644a29bff8852c1da5370377f6e53b12459be3a323999443f
+          digest: sha256:792ffebb5c4d22f8b1313c1ca6088e5c4a130793496524f0d4e917906de07d2e
         role: guilds
         replicas: 1
         terminationGracePeriodSeconds: 45
@@ -370,7 +370,7 @@ spec:
       gateway-presence:
         image:
           name: fluxer-gateway
-          digest: sha256:034bdab4dd51160644a29bff8852c1da5370377f6e53b12459be3a323999443f
+          digest: sha256:792ffebb5c4d22f8b1313c1ca6088e5c4a130793496524f0d4e917906de07d2e
         role: presence
         replicas: 1
         terminationGracePeriodSeconds: 45
@@ -399,7 +399,7 @@ spec:
       gateway-push:
         image:
           name: fluxer-gateway
-          digest: sha256:034bdab4dd51160644a29bff8852c1da5370377f6e53b12459be3a323999443f
+          digest: sha256:792ffebb5c4d22f8b1313c1ca6088e5c4a130793496524f0d4e917906de07d2e
         role: push
         replicas: 1
         terminationGracePeriodSeconds: 45
@@ -428,7 +428,7 @@ spec:
       gateway-sessions:
         image:
           name: fluxer-gateway
-          digest: sha256:034bdab4dd51160644a29bff8852c1da5370377f6e53b12459be3a323999443f
+          digest: sha256:792ffebb5c4d22f8b1313c1ca6088e5c4a130793496524f0d4e917906de07d2e
         role: sessions
         replicas: 1
         terminationGracePeriodSeconds: 45

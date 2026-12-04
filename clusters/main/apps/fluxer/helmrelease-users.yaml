@@ -264,6 +264,6 @@ spec:
         # Pin the currently running image while changing the chart layout.
         image:
           name: fluxer-users
-          digest: sha256:326dc2e497a154623b361563a05bb2d0ca792b8b09511cc7c7293a654811caef
+          digest: sha256:3e737ded7d948fc3e1ce276922c54878658f660b85ca710ed3c3b52f1c3fa4bb
         shard:
           env: null
