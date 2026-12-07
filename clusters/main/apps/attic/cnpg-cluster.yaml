@@ -11,11 +11,14 @@ spec:
     storageClass: longhorn
   postgresql:
     parameters:
-      shared_buffers: "128MB"
+      shared_buffers: "768MB"
+      effective_cache_size: "1536MB"
+      work_mem: "16MB"
+      maintenance_work_mem: "128MB"
       max_connections: "50"
   resources:
     requests:
       cpu: 100m
-      memory: 256Mi
+      memory: 1Gi
     limits:
-      memory: 512Mi
+      memory: 2Gi
