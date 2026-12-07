@@ -9,6 +9,12 @@
   },
   "packageRules": [
     {
+      "description": "HashiCorp のリリース署名鍵流出 (2026-12-05) を受け、HashiCorp 製 provider の更新を一時停止する。HashiCorp が鍵ローテーション完了を公表したら削除する",
+      "matchManagers": ["terraform"],
+      "matchPackageNames": ["hashicorp/**"],
+      "enabled": false
+    },
+    {
       "description": "停止中のFluxer旧upstream参照はrollback用に固定し、自動更新は専用Actionsで管理する",
       "matchManagers": ["flux"],
       "matchFileNames": ["clusters/main/apps/fluxer/source-gitrepository.yaml"],

@@ -19,8 +19,10 @@ terraform {
       version = "~> 0.30"
     }
     time = {
-      source  = "hashicorp/time"
-      version = "~> 0.14"
+      source = "hashicorp/time"
+      # HashiCorp のリリース署名鍵流出 (2026-12-05) を受け、事件前のリリースに完全固定。
+      # HashiCorp が鍵ローテーション完了を公表したら "~> 0.14" に戻す。
+      version = "0.14.2"
     }
   }
 
