@@ -5,6 +5,18 @@ resource "talos_machine_secrets" "this" {
 locals {
   small_workers = toset(["worker-1", "worker-2"])
 
+  # Pod の hostUsers: false（入れ子 user namespace）を使う workload を置く worker。Talos 既定 (KSPP) の user.max_user_namespaces=0 を引き上げる。
+  userns_workers = toset(["toliworker-1", "toliworker-2", "toliworker-3"])
+
+  # Talos v1.12 は machine.sysctls で指定する（v1.14 以降は SysctlConfig）。machine.sysctls は再起動なしで適用できる。
+  userns_sysctl_patch = yamlencode({
+    machine = {
+      sysctls = {
+        "user.max_user_namespaces" = "11255"
+      }
+    }
+  })
+
   # Talos は systemReserved/evictionHard の map を置換するため既定値 (worker 既定: cpu 50m/mem 384Mi/pid 100/ephemeral 256Mi) を全て明示する。2026-09-05 の kubepods cgroup 圧迫 OOM 対策。
   small_worker_kubelet_patch = yamlencode({
     machine = {
@@ -177,6 +189,7 @@ data "talos_machine_configuration" "worker" {
     }),
     ],
     contains(local.small_workers, each.key) ? [local.small_worker_kubelet_patch] : [],
+    contains(local.userns_workers, each.key) ? [local.userns_sysctl_patch] : [],
     # extra_disks がある worker (toliworker-*) のみ：sdb を /var/lib/longhorn にマウントし Longhornデータを専用SSDへ
     # 前提: vms.tf で root=scsi0、extra_disks は scsi1 から付けるため現行構成では Talos 上で /dev/sdb が追加SSDになる
     # 制約: 今は extra_disks の1本目だけを Longhorn に割り当てる。2本以上を扱う場合はこの patch を一般化すること
