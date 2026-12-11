@@ -31,7 +31,12 @@ spec:
               Volume {{ $labels.volume }} (pvc {{ $labels.pvc }} in namespace {{ $labels.pvc_namespace }}) is FAULTED.
               All replicas may be unavailable. Immediate action required.
         - alert: LonghornVolumeUnknown
-          expr: longhorn_volume_robustness{state="unknown"} == 1
+          # Longhorn は detached の Volume の robustness を unknown にする。detached を観測できた Volume だけ除外する。
+          # detached なのに Pod が使おうとしている場合は LonghornVolumeDetached が拾う。状態不明・attaching 等は従来どおり。
+          expr: |
+            (longhorn_volume_robustness{state="unknown"} == 1)
+            unless on(volume)
+            (longhorn_volume_state{state="detached"} == 1)
           for: 5m
           labels:
             severity: warning
@@ -74,3 +79,89 @@ spec:
             description: |
               Longhorn manager instance {{ $labels.instance }} (pod {{ $labels.pod }}) has been down for 2 minutes.
               Storage management plane is degraded.
+    # バックアップの復元点 (`longhorn_volume_last_backup_at`) が古いままの Volume を知らせる。
+    # この値は「完了済みの最新バックアップの、元スナップショットを作った時刻」(復元点) で、アップロード完了時刻ではない。
+    # バックアップが無い Volume は 0 (1970-01-01)。
+    #
+    # 週次/月次の分類は、下の「週次の 4 PVC」を 2 本のルールに同じ内容で明示して決める (過去の Backup の有無では決めない)。
+    #   週次 (8d = 7d + 1d): atm10 の 2 PVC (weekly-backup-gameserver, 金曜 03:00 UTC) と
+    #                       nextcloud の 2 PVC (nextcloud-weekly-backup, 日曜 04:00 Asia/Tokyo)。
+    #   月次 (18d = 実行間隔の最大 17d + 1d): 上記以外すべて (monthly-backup, 毎月 1・15 日 00:00 UTC)。
+    # 2026-12 時点の実測で「全 Volume − 週次 4 件」と「default グループ (monthly-backup の対象) − 週次 4 件」は同じ 36 件だった。
+    # 週次の割当、nextcloud の DB primary の PVC、あえて Longhorn でバックアップしない Volume のどれかが変わったら、
+    # 2 本のルールの PVC リストを両方直すこと。
+    #
+    # 判定の対象は attached の Volume だけ。同じ Volume の系列に attached 以外の状態が 1 つでもあれば (owner ごとの食い違いを含む)
+    # 判定から外し、状態の系列が見えないときも鳴らさない。前提は allow-recurring-job-while-volume-detached=false
+    # (定期ジョブは attached の Volume にしか動かない)。データが欠けたときは「鳴らない」側に倒すため検知は遅れうる。
+    # PVC を作ってから閾値の期間がたっていない Volume は除外する。
+    #
+    # 調べるときの LogQL: {namespace="longhorn-system", pod=~"monthly-backup-.+"} |= "Failed to run recurring job for volume"
+    # テスト: tests/longhorn-rules_test.yaml (冒頭に実行手順。Flux の対象外で、CI は実行しない)
+    - name: longhorn-backup-freshness
+      interval: 1m
+      rules:
+        - alert: LonghornBackupStale
+          expr: |
+            (
+              max by (volume, pvc, pvc_namespace) (
+                longhorn_volume_last_backup_at{pvc_namespace="atm10", pvc=~"atm10-data-v2|atm10-downloads-v2"}
+                or
+                longhorn_volume_last_backup_at{pvc_namespace="nextcloud", pvc=~"nextcloud-nextcloud|nextcloud-db-1"}
+              )
+              < time() - 8 * 86400
+            )
+            and on(volume)
+            (
+              (longhorn_volume_state{state="attached"} == 1)
+              unless on(volume)
+              (longhorn_volume_state{state!="attached"} == 1)
+            )
+            unless on(pvc, pvc_namespace)
+            (
+              label_replace(
+                label_replace(kube_persistentvolumeclaim_created, "pvc", "$1", "persistentvolumeclaim", "(.*)"),
+                "pvc_namespace", "$1", "namespace", "(.*)"
+              )
+              > time() - 8 * 86400
+            )
+          for: 1d
+          labels:
+            severity: warning
+            backup_cycle: weekly
+          annotations:
+            summary: "Longhorn の週次バックアップの復元点が 8 日より古い ({{ $labels.pvc_namespace }}/{{ $labels.pvc }})"
+            description: "Volume {{ $labels.volume }} (PVC {{ $labels.pvc_namespace }}/{{ $labels.pvc }}) は週次バックアップの対象だが、完了済みの最新バックアップの復元点 ({{ $value | humanizeTimestamp }}) から 8 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。atm10 は weekly-backup-gameserver、nextcloud は nextcloud-weekly-backup の Job ログ (Loki) と Backup CR を確認する。"
+        - alert: LonghornBackupStale
+          expr: |
+            (
+              max by (volume, pvc, pvc_namespace) (longhorn_volume_last_backup_at)
+              < time() - 18 * 86400
+            )
+            unless on(volume)
+            (
+              longhorn_volume_last_backup_at{pvc_namespace="atm10", pvc=~"atm10-data-v2|atm10-downloads-v2"}
+              or
+              longhorn_volume_last_backup_at{pvc_namespace="nextcloud", pvc=~"nextcloud-nextcloud|nextcloud-db-1"}
+            )
+            and on(volume)
+            (
+              (longhorn_volume_state{state="attached"} == 1)
+              unless on(volume)
+              (longhorn_volume_state{state!="attached"} == 1)
+            )
+            unless on(pvc, pvc_namespace)
+            (
+              label_replace(
+                label_replace(kube_persistentvolumeclaim_created, "pvc", "$1", "persistentvolumeclaim", "(.*)"),
+                "pvc_namespace", "$1", "namespace", "(.*)"
+              )
+              > time() - 18 * 86400
+            )
+          for: 1d
+          labels:
+            severity: warning
+            backup_cycle: monthly
+          annotations:
+            summary: "Longhorn のバックアップの復元点が 18 日より古い ({{ $labels.pvc_namespace }}/{{ $labels.pvc }})"
+            description: "Volume {{ $labels.volume }} (PVC {{ $labels.pvc_namespace }}/{{ $labels.pvc }}) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 ({{ $value | humanizeTimestamp }}) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
