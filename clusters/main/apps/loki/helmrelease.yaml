@@ -43,6 +43,13 @@ spec:
         delete_request_store: filesystem
       limits_config:
         retention_period: 168h
+        # 月次バックアップ Job (monthly-backup) の Pod ログだけ 30 日保持し、失敗時に次の実行まで原因を追えるようにする。
+        # 容量は「monthly-backup の Pod は同時に 1 つ」(CronJob Forbid・parallelism 1) を前提に見積もった。monthly-backup- で始まる Job を手動で作らない。
+        # 容量の根拠・反映後の確認・容量超過時の revert 手順はこの変更の PR の説明を参照。反映前に削除対象とされたログは戻らない。
+        retention_stream:
+          - selector: '{namespace="longhorn-system", pod=~"monthly-backup-.+"}'
+            priority: 1
+            period: 720h
     singleBinary:
       replicas: 1
       nodeSelector:
