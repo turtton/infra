@@ -1,0 +1,183 @@
+# The one evorch core of the cluster (S1). Image: nix/pod-image.nix of turtton/evorch,
+# pulled by digest (publish with the pod-image workflow, update the digest here).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: evorch
+  namespace: evorch
+  labels:
+    app: evorch
+spec:
+  replicas: 1
+  serviceName: evorch-web
+  selector:
+    matchLabels:
+      app: evorch
+  template:
+    metadata:
+      labels:
+        app: evorch
+    spec:
+      # Nested user namespaces for bubblewrap (docs/dev/cloud-sandbox-research.md §12.6).
+      hostUsers: false
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Longer than the core's clean-stop seal budget (75 s).
+      terminationGracePeriodSeconds: 120
+      # No fsGroup: it would make the volume roots group-writable, and the Agent SDK
+      # credential store refuses parents that others can write.
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      # Only workers whose Talos config raises user.max_user_namespaces
+      # (terraform/talos.tf, local.userns_workers) and that had room for the image
+      # and the volumes when this was written (toliworker-3).
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                      - toliworker-3
+      initContainers:
+        - name: volume-owner
+          image: ghcr.io/turtton/evorch-pod@sha256:30b8edff6e39591b8283ea9248b5a91eebbae15c0ee1b2ec496faff91f8563ca
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/evorch-pod-volume-owner", "/mnt/nix", "/mnt/home"]
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "FOWNER"]
+          volumeMounts:
+            - name: nix
+              mountPath: /mnt/nix
+            - name: home
+              mountPath: /mnt/home
+          resources:
+            requests: { cpu: 100m, memory: 256Mi, ephemeral-storage: 64Mi }
+            limits: { cpu: "2", memory: 2Gi, ephemeral-storage: 1Gi }
+        - name: nix-seed
+          image: ghcr.io/turtton/evorch-pod@sha256:30b8edff6e39591b8283ea9248b5a91eebbae15c0ee1b2ec496faff91f8563ca
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/evorch-pod-seed"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: nix
+              mountPath: /mnt/nix
+            - name: home
+              mountPath: /mnt/home
+            - name: seed
+              mountPath: /seed
+              readOnly: true
+          resources:
+            requests: { cpu: 100m, memory: 256Mi, ephemeral-storage: 64Mi }
+            limits: { cpu: "2", memory: 2Gi, ephemeral-storage: 1Gi }
+        # Publishes the dev shell environment for lanes; a failure only warns.
+        - name: devenv-warm
+          image: ghcr.io/turtton/evorch-pod@sha256:30b8edff6e39591b8283ea9248b5a91eebbae15c0ee1b2ec496faff91f8563ca
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/evorch-pod-devenv-warm"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: nix
+              mountPath: /nix
+            - name: home
+              mountPath: /home/evorch
+          resources:
+            requests: { cpu: 100m, memory: 256Mi, ephemeral-storage: 64Mi }
+            limits: { cpu: "2", memory: 2Gi, ephemeral-storage: 1Gi }
+      containers:
+        - name: core
+          image: ghcr.io/turtton/evorch-pod@sha256:30b8edff6e39591b8283ea9248b5a91eebbae15c0ee1b2ec496faff91f8563ca
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/evorch-pod-core"]
+          # Only this container is loosened: bubblewrap needs unshare/clone with new
+          # namespaces (seccomp) and a /proc it can mount over (procMount).
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            procMount: Unmasked
+            seccompProfile:
+              type: Unconfined
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            exec:
+              command: ["curl", "-fsS", "--max-time", "3", "http://127.0.0.1:7878/api/v1/health"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          volumeMounts:
+            - name: nix
+              mountPath: /nix
+            - name: home
+              mountPath: /home/evorch
+            - name: runtime
+              mountPath: /run/evorch
+          resources:
+            requests: { cpu: "1", memory: 3Gi, ephemeral-storage: 1Gi }
+            limits: { cpu: "8", memory: 7Gi, ephemeral-storage: 4Gi }
+        # Publishes the loopback-only Web UI to the pod network (the core refuses any
+        # other bind) and is where evorch-pod-setup and evorch-pod-cli are run.
+        - name: aux
+          image: ghcr.io/turtton/evorch-pod@sha256:30b8edff6e39591b8283ea9248b5a91eebbae15c0ee1b2ec496faff91f8563ca
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/evorch-pod-aux"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          volumeMounts:
+            - name: nix
+              mountPath: /nix
+            - name: home
+              mountPath: /home/evorch
+            - name: runtime
+              mountPath: /run/evorch
+          resources:
+            requests: { cpu: 20m, memory: 64Mi, ephemeral-storage: 64Mi }
+            limits: { cpu: 500m, memory: 512Mi, ephemeral-storage: 512Mi }
+      volumes:
+        - name: seed
+          configMap:
+            name: evorch-seed
+        - name: runtime
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: home
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: longhorn
+        resources:
+          requests:
+            storage: 30Gi
+    - metadata:
+        name: nix
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: longhorn
+        resources:
+          requests:
+            storage: 50Gi

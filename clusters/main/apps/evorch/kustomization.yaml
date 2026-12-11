@@ -1,0 +1,19 @@
+# WARNING: This kustomization must ONLY reference files within this directory.
+# Do NOT copy the parent apps/kustomization.yaml — it lists sibling app directories,
+# which will cause "kustomize build failed" errors in Flux.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: evorch
+resources:
+  - namespace.yaml
+  - resource-quota.yaml
+  - rbac.yaml
+  - network-policy.yaml
+  - statefulset.yaml
+  - service.yaml
+  - ingress.yaml
+configMapGenerator:
+  # Seed of ~/.config/evorch/config.toml; only used when the file does not exist yet.
+  - name: evorch-seed
+    files:
+      - config.toml=seed/config.toml

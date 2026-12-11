@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: evorch-web
+  namespace: evorch
+  labels:
+    app: evorch
+spec:
+  selector:
+    app: evorch
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      protocol: TCP
