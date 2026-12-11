@@ -240,7 +240,7 @@ spec:
         # Pin the currently running image while changing the chart layout.
         image:
           name: fluxer-unfurl
-          digest: sha256:29c4193164614b435de16e6ddbfe37b2281dd50cd9e032f7f76c0b1706baaf16
+          digest: sha256:e680a8b43898ca4a1251c7419de35ab85f01d3d4f33d6c2f1d6c5155113cfa60
         shard:
           env: null
       users: null
