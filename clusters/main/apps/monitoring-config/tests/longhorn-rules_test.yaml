@@ -1,0 +1,630 @@
+# longhorn-rules.yaml (PrometheusRule `longhorn`) の promtool ルールテスト。
+# Flux の対象外 (monitoring-config/kustomization.yaml の resources に含めない)。CI (flux-check.yml) は
+# このテストを実行しない。規則を変えたらローカルで実行して通すこと。
+#
+# promtool は CRD の YAML を読めないため、本番 YAML の .spec を一時ディレクトリに同名ファイルで抽出し、
+# このファイルと同じディレクトリに置いて実行する (rule_files はその同名ファイルを指す)。
+#
+#   cd clusters/main/apps/monitoring-config
+#   tmpdir=$(mktemp -d)
+#   yq '.spec' longhorn-rules.yaml > "$tmpdir/longhorn-rules.yaml"
+#   cp tests/longhorn-rules_test.yaml "$tmpdir/"
+#   promtool test rules "$tmpdir/longhorn-rules_test.yaml"
+#   # promtool が無ければ: nix run nixpkgs#prometheus.cli -- test rules ... (または nix build nixpkgs#prometheus.cli)
+#   #   docker なら: docker run --rm -v "$tmpdir:/work:ro" -w /work --entrypoint promtool \
+#   #   prom/prometheus:v3.5.0 test rules longhorn-rules_test.yaml
+#
+# 評価間隔・系列の間隔は 1m。評価時刻が t 分のとき time() = 60t 秒。値の記法: `AxN` は N+1 個のサンプル、`_xN` は欠測 N 個
+# (`AxN` の N+1 個とは数え方が違う。5 分の lookback の間は直前の値が見える)、`stale` はその時点から系列が消える。
+# 鮮度ルールは 1d (= 1440m) の for を持つ。条件が成立し始める最初の評価から 1440m 後の評価で発火する。
+#   月次 (18d): 復元点 3600 の Volume は 60t - 1555200 > 3600 すなわち t >= 25981 から成立し、発火は 27421。
+#   週次 (8d):  同じく t >= 11581 から成立し、発火は 13021。
+#   復元点 0 (バックアップ無し): 月次は t >= 25921 から成立し 27361 で発火、週次は t >= 11521 から成立し 12961 で発火。
+#               (PVC 作成時刻 60 による除外はちょうどこの境界で外れる)
+# 特に書かない Volume は attached=1, detached=0, detaching=0, 復元点 3600, PVC 作成時刻 60。
+# 週次の 4 PVC は atm10/atm10-data-v2, atm10/atm10-downloads-v2, nextcloud/nextcloud-nextcloud, nextcloud/nextcloud-db-1。
+# exp_annotations は promtool が annotations の一致も検査するために必要 (テンプレートの展開結果も確かめる)。
+rule_files:
+  - longhorn-rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+
+  # LonghornVolumeUnknown: attached と attaching の unknown は従来どおり発火 (for 5m: 4m は pending、5m で発火)
+  - name: unknown-attached-and-attaching-fires
+    interval: 1m
+    input_series:
+      - series: 'longhorn_volume_robustness{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-u", pvc="pvc-vol-u", pvc_namespace="ns", state="unknown"}'
+        values: "1x99"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-u", pvc="pvc-vol-u", pvc_namespace="ns", state="attached"}'
+        values: "1x99"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-u", pvc="pvc-vol-u", pvc_namespace="ns", state="detached"}'
+        values: "0x99"
+      - series: 'longhorn_volume_robustness{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-ua", pvc="pvc-vol-ua", pvc_namespace="ns", state="unknown"}'
+        values: "1x99"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-ua", pvc="pvc-vol-ua", pvc_namespace="ns", state="attaching"}'
+        values: "1x99"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-ua", pvc="pvc-vol-ua", pvc_namespace="ns", state="attached"}'
+        values: "0x99"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-ua", pvc="pvc-vol-ua", pvc_namespace="ns", state="detached"}'
+        values: "0x99"
+    alert_rule_test:
+      - {eval_time: 4m, alertname: LonghornVolumeUnknown, exp_alerts: []}
+      - eval_time: 5m
+        alertname: LonghornVolumeUnknown
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornVolumeUnknown", severity: "warning", job: "longhorn-backend", namespace: "longhorn-system", node: "n1", instance: "a", volume: "vol-u", pvc: "pvc-vol-u", pvc_namespace: "ns", state: "unknown"}
+            exp_annotations:
+              summary: "Longhorn volume vol-u (pvc pvc-vol-u in ns) state unknown"
+              description: "Volume vol-u (pvc pvc-vol-u in namespace ns) state is unknown.\nThe volume controller may be unreachable.\n"
+          - exp_labels: {alertname: "LonghornVolumeUnknown", severity: "warning", job: "longhorn-backend", namespace: "longhorn-system", node: "n1", instance: "a", volume: "vol-ua", pvc: "pvc-vol-ua", pvc_namespace: "ns", state: "unknown"}
+            exp_annotations:
+              summary: "Longhorn volume vol-ua (pvc pvc-vol-ua in ns) state unknown"
+              description: "Volume vol-ua (pvc pvc-vol-ua in namespace ns) state is unknown.\nThe volume controller may be unreachable.\n"
+
+  # LonghornVolumeUnknown: detached を観測した Volume は除外する
+  - name: unknown-detached-excluded
+    interval: 1m
+    input_series:
+      - series: 'longhorn_volume_robustness{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-ud", pvc="pvc-vol-ud", pvc_namespace="ns", state="unknown"}'
+        values: "1x99"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-ud", pvc="pvc-vol-ud", pvc_namespace="ns", state="detached"}'
+        values: "1x99"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-ud", pvc="pvc-vol-ud", pvc_namespace="ns", state="attached"}'
+        values: "0x99"
+    alert_rule_test:
+      - {eval_time: 5m, alertname: LonghornVolumeUnknown, exp_alerts: []}
+      - {eval_time: 60m, alertname: LonghornVolumeUnknown, exp_alerts: []}
+
+  # LonghornVolumeUnknown: detached から attached に戻っても unknown のままなら、attached になった評価 (10m) から数えて 15m で発火する
+  - name: unknown-reattached-fires
+    interval: 1m
+    input_series:
+      - series: 'longhorn_volume_robustness{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-ur", pvc="pvc-vol-ur", pvc_namespace="ns", state="unknown"}'
+        values: "1x99"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-ur", pvc="pvc-vol-ur", pvc_namespace="ns", state="detached"}'
+        values: "1x9 0x60"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-ur", pvc="pvc-vol-ur", pvc_namespace="ns", state="attached"}'
+        values: "0x9 1x60"
+    alert_rule_test:
+      - {eval_time: 14m, alertname: LonghornVolumeUnknown, exp_alerts: []}
+      - eval_time: 15m
+        alertname: LonghornVolumeUnknown
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornVolumeUnknown", severity: "warning", job: "longhorn-backend", namespace: "longhorn-system", node: "n1", instance: "a", volume: "vol-ur", pvc: "pvc-vol-ur", pvc_namespace: "ns", state: "unknown"}
+            exp_annotations:
+              summary: "Longhorn volume vol-ur (pvc pvc-vol-ur in ns) state unknown"
+              description: "Volume vol-ur (pvc pvc-vol-ur in namespace ns) state is unknown.\nThe volume controller may be unreachable.\n"
+
+  # LonghornVolumeUnknown: state の系列が見えない Volume は除外せず発火する
+  - name: unknown-without-state-fires
+    interval: 1m
+    input_series:
+      - series: 'longhorn_volume_robustness{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-un", pvc="pvc-vol-un", pvc_namespace="ns", state="unknown"}'
+        values: "1x99"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LonghornVolumeUnknown
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornVolumeUnknown", severity: "warning", job: "longhorn-backend", namespace: "longhorn-system", node: "n1", instance: "a", volume: "vol-un", pvc: "pvc-vol-un", pvc_namespace: "ns", state: "unknown"}
+            exp_annotations:
+              summary: "Longhorn volume vol-un (pvc pvc-vol-un in ns) state unknown"
+              description: "Volume vol-un (pvc pvc-vol-un in namespace ns) state is unknown.\nThe volume controller may be unreachable.\n"
+
+  # 周期内は鳴らず、月次の期限切れで発火し、復元点が更新されると解消する (vol-fresh は周期内のまま)
+  - name: backup-stale-monthly-fire-and-recover
+    interval: 1m
+    input_series:
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-m", pvc="pvc-m", pvc_namespace="ns-m"}'
+        values: "3600x27479 1645200x1320"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-m", pvc="pvc-m", pvc_namespace="ns-m", state="attached"}'
+        values: "1x28800"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-m", pvc="pvc-m", pvc_namespace="ns-m", state="detached"}'
+        values: "0x28800"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-m", pvc="pvc-m", pvc_namespace="ns-m", state="detaching"}'
+        values: "0x28800"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="ns-m", persistentvolumeclaim="pvc-m"}'
+        values: "60x28800"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-fresh", pvc="pvc-fresh", pvc_namespace="ns-m"}'
+        values: "1500000x28800"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-fresh", pvc="pvc-fresh", pvc_namespace="ns-m", state="attached"}'
+        values: "1x28800"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-fresh", pvc="pvc-fresh", pvc_namespace="ns-m", state="detached"}'
+        values: "0x28800"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-fresh", pvc="pvc-fresh", pvc_namespace="ns-m", state="detaching"}'
+        values: "0x28800"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="ns-m", persistentvolumeclaim="pvc-fresh"}'
+        values: "60x28800"
+    alert_rule_test:
+      - {eval_time: 27420m, alertname: LonghornBackupStale, exp_alerts: []}
+      - eval_time: 27421m
+        alertname: LonghornBackupStale
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "vol-m", pvc: "pvc-m", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-m)"
+              description: "Volume vol-m (PVC ns-m/pvc-m) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+      - {eval_time: 27480m, alertname: LonghornBackupStale, exp_alerts: []}
+      - {eval_time: 28800m, alertname: LonghornBackupStale, exp_alerts: []}
+
+  # 週次の 4 PVC は 8d で判定し、月次には含めない。月次は週次 4 件以外すべて (名前空間違い・別 PVC・過去に週次バックアップがあった Volume も月次)
+  - name: backup-stale-weekly-classification
+    interval: 1m
+    input_series:
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-a", pvc="atm10-data-v2", pvc_namespace="atm10"}'
+        values: "3600x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-a", pvc="atm10-data-v2", pvc_namespace="atm10", state="attached"}'
+        values: "1x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-a", pvc="atm10-data-v2", pvc_namespace="atm10", state="detached"}'
+        values: "0x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-a", pvc="atm10-data-v2", pvc_namespace="atm10", state="detaching"}'
+        values: "0x27421"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="atm10", persistentvolumeclaim="atm10-data-v2"}'
+        values: "60x27421"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-b", pvc="atm10-downloads-v2", pvc_namespace="atm10"}'
+        values: "3600x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-b", pvc="atm10-downloads-v2", pvc_namespace="atm10", state="attached"}'
+        values: "1x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-b", pvc="atm10-downloads-v2", pvc_namespace="atm10", state="detached"}'
+        values: "0x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-b", pvc="atm10-downloads-v2", pvc_namespace="atm10", state="detaching"}'
+        values: "0x27421"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="atm10", persistentvolumeclaim="atm10-downloads-v2"}'
+        values: "60x27421"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-n", pvc="nextcloud-nextcloud", pvc_namespace="nextcloud"}'
+        values: "3600x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-n", pvc="nextcloud-nextcloud", pvc_namespace="nextcloud", state="attached"}'
+        values: "1x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-n", pvc="nextcloud-nextcloud", pvc_namespace="nextcloud", state="detached"}'
+        values: "0x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-n", pvc="nextcloud-nextcloud", pvc_namespace="nextcloud", state="detaching"}'
+        values: "0x27421"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="nextcloud", persistentvolumeclaim="nextcloud-nextcloud"}'
+        values: "60x27421"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-nd", pvc="nextcloud-db-1", pvc_namespace="nextcloud"}'
+        values: "3600x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-nd", pvc="nextcloud-db-1", pvc_namespace="nextcloud", state="attached"}'
+        values: "1x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-nd", pvc="nextcloud-db-1", pvc_namespace="nextcloud", state="detached"}'
+        values: "0x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-nd", pvc="nextcloud-db-1", pvc_namespace="nextcloud", state="detaching"}'
+        values: "0x27421"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="nextcloud", persistentvolumeclaim="nextcloud-db-1"}'
+        values: "60x27421"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-o", pvc="nextcloud-valkey-data", pvc_namespace="nextcloud"}'
+        values: "3600x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-o", pvc="nextcloud-valkey-data", pvc_namespace="nextcloud", state="attached"}'
+        values: "1x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-o", pvc="nextcloud-valkey-data", pvc_namespace="nextcloud", state="detached"}'
+        values: "0x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-o", pvc="nextcloud-valkey-data", pvc_namespace="nextcloud", state="detaching"}'
+        values: "0x27421"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="nextcloud", persistentvolumeclaim="nextcloud-valkey-data"}'
+        values: "60x27421"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-x", pvc="atm10-data-v2", pvc_namespace="other"}'
+        values: "3600x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-x", pvc="atm10-data-v2", pvc_namespace="other", state="attached"}'
+        values: "1x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-x", pvc="atm10-data-v2", pvc_namespace="other", state="detached"}'
+        values: "0x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-x", pvc="atm10-data-v2", pvc_namespace="other", state="detaching"}'
+        values: "0x27421"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="other", persistentvolumeclaim="atm10-data-v2"}'
+        values: "60x27421"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-h", pvc="legacy-gs", pvc_namespace="app"}'
+        values: "3600x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-h", pvc="legacy-gs", pvc_namespace="app", state="attached"}'
+        values: "1x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-h", pvc="legacy-gs", pvc_namespace="app", state="detached"}'
+        values: "0x27421"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-h", pvc="legacy-gs", pvc_namespace="app", state="detaching"}'
+        values: "0x27421"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="app", persistentvolumeclaim="legacy-gs"}'
+        values: "60x27421"
+      - series: 'longhorn_backup_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-h", recurring_job="weekly-backup-gameserver"}'
+        values: "1x27421"
+    alert_rule_test:
+      - {eval_time: 13020m, alertname: LonghornBackupStale, exp_alerts: []}
+      - eval_time: 13021m
+        alertname: LonghornBackupStale
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "weekly", volume: "vol-a", pvc: "atm10-data-v2", pvc_namespace: "atm10"}
+            exp_annotations:
+              summary: "Longhorn の週次バックアップの復元点が 8 日より古い (atm10/atm10-data-v2)"
+              description: "Volume vol-a (PVC atm10/atm10-data-v2) は週次バックアップの対象だが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 8 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。atm10 は weekly-backup-gameserver、nextcloud は nextcloud-weekly-backup の Job ログ (Loki) と Backup CR を確認する。"
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "weekly", volume: "vol-b", pvc: "atm10-downloads-v2", pvc_namespace: "atm10"}
+            exp_annotations:
+              summary: "Longhorn の週次バックアップの復元点が 8 日より古い (atm10/atm10-downloads-v2)"
+              description: "Volume vol-b (PVC atm10/atm10-downloads-v2) は週次バックアップの対象だが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 8 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。atm10 は weekly-backup-gameserver、nextcloud は nextcloud-weekly-backup の Job ログ (Loki) と Backup CR を確認する。"
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "weekly", volume: "vol-n", pvc: "nextcloud-nextcloud", pvc_namespace: "nextcloud"}
+            exp_annotations:
+              summary: "Longhorn の週次バックアップの復元点が 8 日より古い (nextcloud/nextcloud-nextcloud)"
+              description: "Volume vol-n (PVC nextcloud/nextcloud-nextcloud) は週次バックアップの対象だが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 8 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。atm10 は weekly-backup-gameserver、nextcloud は nextcloud-weekly-backup の Job ログ (Loki) と Backup CR を確認する。"
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "weekly", volume: "vol-nd", pvc: "nextcloud-db-1", pvc_namespace: "nextcloud"}
+            exp_annotations:
+              summary: "Longhorn の週次バックアップの復元点が 8 日より古い (nextcloud/nextcloud-db-1)"
+              description: "Volume vol-nd (PVC nextcloud/nextcloud-db-1) は週次バックアップの対象だが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 8 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。atm10 は weekly-backup-gameserver、nextcloud は nextcloud-weekly-backup の Job ログ (Loki) と Backup CR を確認する。"
+      - eval_time: 27421m
+        alertname: LonghornBackupStale
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "weekly", volume: "vol-a", pvc: "atm10-data-v2", pvc_namespace: "atm10"}
+            exp_annotations:
+              summary: "Longhorn の週次バックアップの復元点が 8 日より古い (atm10/atm10-data-v2)"
+              description: "Volume vol-a (PVC atm10/atm10-data-v2) は週次バックアップの対象だが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 8 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。atm10 は weekly-backup-gameserver、nextcloud は nextcloud-weekly-backup の Job ログ (Loki) と Backup CR を確認する。"
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "weekly", volume: "vol-b", pvc: "atm10-downloads-v2", pvc_namespace: "atm10"}
+            exp_annotations:
+              summary: "Longhorn の週次バックアップの復元点が 8 日より古い (atm10/atm10-downloads-v2)"
+              description: "Volume vol-b (PVC atm10/atm10-downloads-v2) は週次バックアップの対象だが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 8 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。atm10 は weekly-backup-gameserver、nextcloud は nextcloud-weekly-backup の Job ログ (Loki) と Backup CR を確認する。"
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "weekly", volume: "vol-n", pvc: "nextcloud-nextcloud", pvc_namespace: "nextcloud"}
+            exp_annotations:
+              summary: "Longhorn の週次バックアップの復元点が 8 日より古い (nextcloud/nextcloud-nextcloud)"
+              description: "Volume vol-n (PVC nextcloud/nextcloud-nextcloud) は週次バックアップの対象だが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 8 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。atm10 は weekly-backup-gameserver、nextcloud は nextcloud-weekly-backup の Job ログ (Loki) と Backup CR を確認する。"
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "weekly", volume: "vol-nd", pvc: "nextcloud-db-1", pvc_namespace: "nextcloud"}
+            exp_annotations:
+              summary: "Longhorn の週次バックアップの復元点が 8 日より古い (nextcloud/nextcloud-db-1)"
+              description: "Volume vol-nd (PVC nextcloud/nextcloud-db-1) は週次バックアップの対象だが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 8 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。atm10 は weekly-backup-gameserver、nextcloud は nextcloud-weekly-backup の Job ログ (Loki) と Backup CR を確認する。"
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "vol-o", pvc: "nextcloud-valkey-data", pvc_namespace: "nextcloud"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (nextcloud/nextcloud-valkey-data)"
+              description: "Volume vol-o (PVC nextcloud/nextcloud-valkey-data) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "vol-x", pvc: "atm10-data-v2", pvc_namespace: "other"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (other/atm10-data-v2)"
+              description: "Volume vol-x (PVC other/atm10-data-v2) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "vol-h", pvc: "legacy-gs", pvc_namespace: "app"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (app/legacy-gs)"
+              description: "Volume vol-h (PVC app/legacy-gs) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+
+  # バックアップ履歴なし (復元点 0) は、PVC 作成から閾値がたてば鳴り、新しい PVC と PVC の無い Volume の扱いも確かめる
+  - name: backup-stale-no-backup-history
+    interval: 1m
+    input_series:
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-w0", pvc="atm10-downloads-v2", pvc_namespace="atm10"}'
+        values: "0x27361"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-w0", pvc="atm10-downloads-v2", pvc_namespace="atm10", state="attached"}'
+        values: "1x27361"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-w0", pvc="atm10-downloads-v2", pvc_namespace="atm10", state="detached"}'
+        values: "0x27361"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-w0", pvc="atm10-downloads-v2", pvc_namespace="atm10", state="detaching"}'
+        values: "0x27361"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="atm10", persistentvolumeclaim="atm10-downloads-v2"}'
+        values: "60x27361"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-n-old", pvc="pvc-n-old", pvc_namespace="ns-m"}'
+        values: "0x27361"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-n-old", pvc="pvc-n-old", pvc_namespace="ns-m", state="attached"}'
+        values: "1x27361"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-n-old", pvc="pvc-n-old", pvc_namespace="ns-m", state="detached"}'
+        values: "0x27361"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-n-old", pvc="pvc-n-old", pvc_namespace="ns-m", state="detaching"}'
+        values: "0x27361"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="ns-m", persistentvolumeclaim="pvc-n-old"}'
+        values: "60x27361"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-n-new", pvc="pvc-n-new", pvc_namespace="ns-m"}'
+        values: "0x27361"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-n-new", pvc="pvc-n-new", pvc_namespace="ns-m", state="attached"}'
+        values: "1x27361"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-n-new", pvc="pvc-n-new", pvc_namespace="ns-m", state="detached"}'
+        values: "0x27361"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-n-new", pvc="pvc-n-new", pvc_namespace="ns-m", state="detaching"}'
+        values: "0x27361"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="ns-m", persistentvolumeclaim="pvc-n-new"}'
+        values: "1500000x27361"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-n-nopvc"}'
+        values: "0x27361"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-n-nopvc", state="attached"}'
+        values: "1x27361"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-n-nopvc", state="detached"}'
+        values: "0x27361"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-n-nopvc", state="detaching"}'
+        values: "0x27361"
+    alert_rule_test:
+      - {eval_time: 12960m, alertname: LonghornBackupStale, exp_alerts: []}
+      - eval_time: 12961m
+        alertname: LonghornBackupStale
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "weekly", volume: "vol-w0", pvc: "atm10-downloads-v2", pvc_namespace: "atm10"}
+            exp_annotations:
+              summary: "Longhorn の週次バックアップの復元点が 8 日より古い (atm10/atm10-downloads-v2)"
+              description: "Volume vol-w0 (PVC atm10/atm10-downloads-v2) は週次バックアップの対象だが、完了済みの最新バックアップの復元点 (1970-01-01 00:00:00 +0000 UTC) から 8 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。atm10 は weekly-backup-gameserver、nextcloud は nextcloud-weekly-backup の Job ログ (Loki) と Backup CR を確認する。"
+      - eval_time: 27360m
+        alertname: LonghornBackupStale
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "weekly", volume: "vol-w0", pvc: "atm10-downloads-v2", pvc_namespace: "atm10"}
+            exp_annotations:
+              summary: "Longhorn の週次バックアップの復元点が 8 日より古い (atm10/atm10-downloads-v2)"
+              description: "Volume vol-w0 (PVC atm10/atm10-downloads-v2) は週次バックアップの対象だが、完了済みの最新バックアップの復元点 (1970-01-01 00:00:00 +0000 UTC) から 8 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。atm10 は weekly-backup-gameserver、nextcloud は nextcloud-weekly-backup の Job ログ (Loki) と Backup CR を確認する。"
+      - eval_time: 27361m
+        alertname: LonghornBackupStale
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "weekly", volume: "vol-w0", pvc: "atm10-downloads-v2", pvc_namespace: "atm10"}
+            exp_annotations:
+              summary: "Longhorn の週次バックアップの復元点が 8 日より古い (atm10/atm10-downloads-v2)"
+              description: "Volume vol-w0 (PVC atm10/atm10-downloads-v2) は週次バックアップの対象だが、完了済みの最新バックアップの復元点 (1970-01-01 00:00:00 +0000 UTC) から 8 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。atm10 は weekly-backup-gameserver、nextcloud は nextcloud-weekly-backup の Job ログ (Loki) と Backup CR を確認する。"
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "vol-n-old", pvc: "pvc-n-old", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-n-old)"
+              description: "Volume vol-n-old (PVC ns-m/pvc-n-old) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 00:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "vol-n-nopvc"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (/)"
+              description: "Volume vol-n-nopvc (PVC /) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 00:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+
+  # attached 以外 (detached・attaching) と、状態の系列が見えない Volume は鳴らさない
+  - name: backup-stale-not-attached-or-unknown-state
+    interval: 1m
+    input_series:
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-d", pvc="pvc-d", pvc_namespace="ns-m"}'
+        values: "3600x28800"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-d", pvc="pvc-d", pvc_namespace="ns-m", state="attached"}'
+        values: "0x28800"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-d", pvc="pvc-d", pvc_namespace="ns-m", state="detached"}'
+        values: "1x28800"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="ns-m", persistentvolumeclaim="pvc-d"}'
+        values: "60x28800"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-dn", pvc="pvc-dn", pvc_namespace="ns-m"}'
+        values: "0x28800"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-dn", pvc="pvc-dn", pvc_namespace="ns-m", state="attached"}'
+        values: "0x28800"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-dn", pvc="pvc-dn", pvc_namespace="ns-m", state="detached"}'
+        values: "1x28800"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="ns-m", persistentvolumeclaim="pvc-dn"}'
+        values: "60x28800"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-at", pvc="pvc-at", pvc_namespace="ns-m"}'
+        values: "3600x28800"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-at", pvc="pvc-at", pvc_namespace="ns-m", state="attached"}'
+        values: "0x28800"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-at", pvc="pvc-at", pvc_namespace="ns-m", state="detached"}'
+        values: "0x28800"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-at", pvc="pvc-at", pvc_namespace="ns-m", state="attaching"}'
+        values: "1x28800"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="ns-m", persistentvolumeclaim="pvc-at"}'
+        values: "60x28800"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-s", pvc="pvc-s", pvc_namespace="ns-m"}'
+        values: "3600x28800"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="ns-m", persistentvolumeclaim="pvc-s"}'
+        values: "60x28800"
+    alert_rule_test:
+      - {eval_time: 27421m, alertname: LonghornBackupStale, exp_alerts: []}
+      - {eval_time: 28800m, alertname: LonghornBackupStale, exp_alerts: []}
+
+  # 発火待ちの間に detach されると数え直し、attached に戻ってから 1d で発火する (vol-p)。vol-q は detach されると解消する
+  - name: backup-stale-detach-while-pending
+    interval: 1m
+    input_series:
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-p", pvc="pvc-p", pvc_namespace="ns-m"}'
+        values: "3600x28800"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-p", pvc="pvc-p", pvc_namespace="ns-m", state="attached"}'
+        values: "1x26499 0x9 1x2290"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-p", pvc="pvc-p", pvc_namespace="ns-m", state="detached"}'
+        values: "0x26499 1x9 0x2290"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-p", pvc="pvc-p", pvc_namespace="ns-m", state="detaching"}'
+        values: "0x28800"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="ns-m", persistentvolumeclaim="pvc-p"}'
+        values: "60x28800"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-q", pvc="pvc-q", pvc_namespace="ns-m"}'
+        values: "3600x28800"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-q", pvc="pvc-q", pvc_namespace="ns-m", state="attached"}'
+        values: "1x27499 0x1300"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-q", pvc="pvc-q", pvc_namespace="ns-m", state="detached"}'
+        values: "0x27499 1x1300"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="vol-q", pvc="pvc-q", pvc_namespace="ns-m", state="detaching"}'
+        values: "0x28800"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="ns-m", persistentvolumeclaim="pvc-q"}'
+        values: "60x28800"
+    alert_rule_test:
+      - eval_time: 27421m
+        alertname: LonghornBackupStale
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "vol-q", pvc: "pvc-q", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-q)"
+              description: "Volume vol-q (PVC ns-m/pvc-q) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+      - eval_time: 27499m
+        alertname: LonghornBackupStale
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "vol-q", pvc: "pvc-q", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-q)"
+              description: "Volume vol-q (PVC ns-m/pvc-q) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+      - {eval_time: 27500m, alertname: LonghornBackupStale, exp_alerts: []}
+      - {eval_time: 27949m, alertname: LonghornBackupStale, exp_alerts: []}
+      - eval_time: 27950m
+        alertname: LonghornBackupStale
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "vol-p", pvc: "pvc-p", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-p)"
+              description: "Volume vol-p (PVC ns-m/pvc-p) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+
+  # owner の切り替え: c3 は新旧の状態が一致 (重複せず 1 件)。c2 は旧 owner が detached、新 owner が attached で、旧系列が stale になってから数え直す。c1 は新 owner が detaching の間リセットされる
+  - name: backup-stale-owner-switch
+    interval: 1m
+    input_series:
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="c3", pvc="pvc-c3", pvc_namespace="ns-m"}'
+        values: "3600x26999 stale"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="c3", pvc="pvc-c3", pvc_namespace="ns-m", state="attached"}'
+        values: "1x26999 stale"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="c3", pvc="pvc-c3", pvc_namespace="ns-m", state="detached"}'
+        values: "0x26999 stale"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="c3", pvc="pvc-c3", pvc_namespace="ns-m", state="detaching"}'
+        values: "0x26999 stale"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n2", instance="b", volume="c3", pvc="pvc-c3", pvc_namespace="ns-m"}'
+        values: "_x26990 3600x1810"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n2", instance="b", volume="c3", pvc="pvc-c3", pvc_namespace="ns-m", state="attached"}'
+        values: "_x26990 1x1810"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n2", instance="b", volume="c3", pvc="pvc-c3", pvc_namespace="ns-m", state="detached"}'
+        values: "_x26990 0x1810"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n2", instance="b", volume="c3", pvc="pvc-c3", pvc_namespace="ns-m", state="detaching"}'
+        values: "_x26990 0x1810"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="ns-m", persistentvolumeclaim="pvc-c3"}'
+        values: "60x28800"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="c1", pvc="pvc-c1", pvc_namespace="ns-m"}'
+        values: "3600x27100 stale"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="c1", pvc="pvc-c1", pvc_namespace="ns-m", state="attached"}'
+        values: "1x27100 stale"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="c1", pvc="pvc-c1", pvc_namespace="ns-m", state="detached"}'
+        values: "0x27100 stale"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="c1", pvc="pvc-c1", pvc_namespace="ns-m", state="detaching"}'
+        values: "0x27100 stale"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n2", instance="b", volume="c1", pvc="pvc-c1", pvc_namespace="ns-m"}'
+        values: "_x27000 3600x1800"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n2", instance="b", volume="c1", pvc="pvc-c1", pvc_namespace="ns-m", state="attached"}'
+        values: "_x27000 0x199 1x1600"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n2", instance="b", volume="c1", pvc="pvc-c1", pvc_namespace="ns-m", state="detached"}'
+        values: "_x27000 0x1800"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n2", instance="b", volume="c1", pvc="pvc-c1", pvc_namespace="ns-m", state="detaching"}'
+        values: "_x27000 1x199 0x1600"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="ns-m", persistentvolumeclaim="pvc-c1"}'
+        values: "60x28800"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="c2", pvc="pvc-c2", pvc_namespace="ns-m"}'
+        values: "3600x27000 stale"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="c2", pvc="pvc-c2", pvc_namespace="ns-m", state="attached"}'
+        values: "1x26799 0x200 stale"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="c2", pvc="pvc-c2", pvc_namespace="ns-m", state="detached"}'
+        values: "0x26799 1x200 stale"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="c2", pvc="pvc-c2", pvc_namespace="ns-m", state="detaching"}'
+        values: "0x27000 stale"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n2", instance="b", volume="c2", pvc="pvc-c2", pvc_namespace="ns-m"}'
+        values: "_x26990 3600x1810"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n2", instance="b", volume="c2", pvc="pvc-c2", pvc_namespace="ns-m", state="attached"}'
+        values: "_x26990 1x1810"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n2", instance="b", volume="c2", pvc="pvc-c2", pvc_namespace="ns-m", state="detached"}'
+        values: "_x26990 0x1810"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n2", instance="b", volume="c2", pvc="pvc-c2", pvc_namespace="ns-m", state="detaching"}'
+        values: "_x26990 0x1810"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="ns-m", persistentvolumeclaim="pvc-c2"}'
+        values: "60x28800"
+    alert_rule_test:
+      - eval_time: 27421m
+        alertname: LonghornBackupStale
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "c3", pvc: "pvc-c3", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-c3)"
+              description: "Volume c3 (PVC ns-m/pvc-c3) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+      - eval_time: 28440m
+        alertname: LonghornBackupStale
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "c3", pvc: "pvc-c3", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-c3)"
+              description: "Volume c3 (PVC ns-m/pvc-c3) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+      - eval_time: 28441m
+        alertname: LonghornBackupStale
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "c3", pvc: "pvc-c3", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-c3)"
+              description: "Volume c3 (PVC ns-m/pvc-c3) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "c2", pvc: "pvc-c2", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-c2)"
+              description: "Volume c2 (PVC ns-m/pvc-c2) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+      - eval_time: 28639m
+        alertname: LonghornBackupStale
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "c3", pvc: "pvc-c3", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-c3)"
+              description: "Volume c3 (PVC ns-m/pvc-c3) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "c2", pvc: "pvc-c2", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-c2)"
+              description: "Volume c2 (PVC ns-m/pvc-c2) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+      - eval_time: 28640m
+        alertname: LonghornBackupStale
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "c3", pvc: "pvc-c3", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-c3)"
+              description: "Volume c3 (PVC ns-m/pvc-c3) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "c2", pvc: "pvc-c2", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-c2)"
+              description: "Volume c2 (PVC ns-m/pvc-c2) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "c1", pvc: "pvc-c1", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-c1)"
+              description: "Volume c1 (PVC ns-m/pvc-c1) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+
+  # 欠測と stale: g2 は 3 分の欠測 (lookback で途切れない) で継続。g3 は stale で数え直し。g1 は 60 分の欠測 (5 分の lookback を超える) で数え直し
+  - name: backup-stale-gap-and-stale
+    interval: 1m
+    input_series:
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="g2", pvc="pvc-g2", pvc_namespace="ns-m"}'
+        values: "3600x26999 _x3 3600x1800"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="g2", pvc="pvc-g2", pvc_namespace="ns-m", state="attached"}'
+        values: "1x26999 _x3 1x1800"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="g2", pvc="pvc-g2", pvc_namespace="ns-m", state="detached"}'
+        values: "0x26999 _x3 0x1800"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="g2", pvc="pvc-g2", pvc_namespace="ns-m", state="detaching"}'
+        values: "0x26999 _x3 0x1800"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="ns-m", persistentvolumeclaim="pvc-g2"}'
+        values: "60x28800"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="g1", pvc="pvc-g1", pvc_namespace="ns-m"}'
+        values: "3600x26999 _x60 3600x1740"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="g1", pvc="pvc-g1", pvc_namespace="ns-m", state="attached"}'
+        values: "1x26999 _x60 1x1740"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="g1", pvc="pvc-g1", pvc_namespace="ns-m", state="detached"}'
+        values: "0x26999 _x60 0x1740"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="g1", pvc="pvc-g1", pvc_namespace="ns-m", state="detaching"}'
+        values: "0x26999 _x60 0x1740"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="ns-m", persistentvolumeclaim="pvc-g1"}'
+        values: "60x28800"
+      - series: 'longhorn_volume_last_backup_at{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="g3", pvc="pvc-g3", pvc_namespace="ns-m"}'
+        values: "3600x26999 stale 3600x1799"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="g3", pvc="pvc-g3", pvc_namespace="ns-m", state="attached"}'
+        values: "1x26999 stale 1x1799"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="g3", pvc="pvc-g3", pvc_namespace="ns-m", state="detached"}'
+        values: "0x26999 stale 0x1799"
+      - series: 'longhorn_volume_state{job="longhorn-backend", namespace="longhorn-system", node="n1", instance="a", volume="g3", pvc="pvc-g3", pvc_namespace="ns-m", state="detaching"}'
+        values: "0x26999 stale 0x1799"
+      - series: 'kube_persistentvolumeclaim_created{job="kube-state-metrics", namespace="ns-m", persistentvolumeclaim="pvc-g3"}'
+        values: "60x28800"
+    alert_rule_test:
+      - eval_time: 27421m
+        alertname: LonghornBackupStale
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "g2", pvc: "pvc-g2", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-g2)"
+              description: "Volume g2 (PVC ns-m/pvc-g2) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+      - eval_time: 28441m
+        alertname: LonghornBackupStale
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "g2", pvc: "pvc-g2", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-g2)"
+              description: "Volume g2 (PVC ns-m/pvc-g2) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "g3", pvc: "pvc-g3", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-g3)"
+              description: "Volume g3 (PVC ns-m/pvc-g3) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+      - eval_time: 28499m
+        alertname: LonghornBackupStale
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "g2", pvc: "pvc-g2", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-g2)"
+              description: "Volume g2 (PVC ns-m/pvc-g2) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "g3", pvc: "pvc-g3", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-g3)"
+              description: "Volume g3 (PVC ns-m/pvc-g3) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+      - eval_time: 28500m
+        alertname: LonghornBackupStale
+        exp_alerts:
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "g2", pvc: "pvc-g2", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-g2)"
+              description: "Volume g2 (PVC ns-m/pvc-g2) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "g3", pvc: "pvc-g3", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-g3)"
+              description: "Volume g3 (PVC ns-m/pvc-g3) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
+          - exp_labels: {alertname: "LonghornBackupStale", severity: "warning", backup_cycle: "monthly", volume: "g1", pvc: "pvc-g1", pvc_namespace: "ns-m"}
+            exp_annotations:
+              summary: "Longhorn のバックアップの復元点が 18 日より古い (ns-m/pvc-g1)"
+              description: "Volume g1 (PVC ns-m/pvc-g1) は monthly-backup (毎月 1・15 日 00:00 UTC) で判定しているが、完了済みの最新バックアップの復元点 (1970-01-01 01:00:00 +0000 UTC) から 18 日を超え、attached のまま 1 日以上続いている。復元点は元スナップショットの作成時刻で、アップロード完了時刻ではない。1970-01-01 なら完了したバックアップが無い。monthly-backup の Job ログ (Loki) と Backup CR を確認する。"
