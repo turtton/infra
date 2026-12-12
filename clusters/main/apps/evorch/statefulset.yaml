@@ -84,32 +84,9 @@ spec:
           resources:
             requests: { cpu: 100m, memory: 256Mi, ephemeral-storage: 64Mi }
             limits: { cpu: "2", memory: 2Gi, ephemeral-storage: 1Gi }
-        # Publishes the dev shell environment for lanes; a failure only warns.
-        # The evaluation of the flake needs about 2 GB: with a 2Gi limit it was
-        # OOM-killed after 51662 charge failures, and around then the node's memory
-        # PSI rose until the Talos OOM controller killed unrelated pods (cilium,
-        # longhorn-manager). 6Gi leaves room; the builds run one at a time.
-        - name: devenv-warm
-          image: ghcr.io/turtton/evorch-pod@sha256:30b8edff6e39591b8283ea9248b5a91eebbae15c0ee1b2ec496faff91f8563ca
-          imagePullPolicy: IfNotPresent
-          command: ["/bin/evorch-pod-devenv-warm"]
-          env:
-            - name: NIX_CONFIG
-              value: |-
-                max-jobs = 1
-                cores = 2
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ["ALL"]
-          volumeMounts:
-            - name: nix
-              mountPath: /nix
-            - name: home
-              mountPath: /home/evorch
-          resources:
-            requests: { cpu: 500m, memory: 1Gi, ephemeral-storage: 64Mi }
-            limits: { cpu: "2", memory: 6Gi, ephemeral-storage: 1Gi }
+        # The dev shell environment for lanes is not warmed here: publishing it writes
+        # about 5.5 GB and pushed the node's io PSI to 50% (see "Preparing the dev
+        # shell" in docs/dev/cluster-pod.md of turtton/evorch). Publish it by hand.
       containers:
         - name: core
           image: ghcr.io/turtton/evorch-pod@sha256:30b8edff6e39591b8283ea9248b5a91eebbae15c0ee1b2ec496faff91f8563ca
