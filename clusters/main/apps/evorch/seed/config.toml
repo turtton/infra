@@ -1,0 +1,8 @@
+version = 3
+
+[core]
+# The pod has no GUI client; do not let the core exit when nobody is connected.
+idle_grace_secs = 315360000
+
+[web]
+allowed_hosts = ["evorch.taile2777.ts.net"]
