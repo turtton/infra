@@ -46,7 +46,7 @@ spec:
                       - toliworker-3
       initContainers:
         - name: volume-owner
-          image: ghcr.io/turtton/evorch-pod@sha256:30b8edff6e39591b8283ea9248b5a91eebbae15c0ee1b2ec496faff91f8563ca
+          image: ghcr.io/turtton/evorch-pod@sha256:a03d4b31014dbd1311e6a9196784970ca3a03199592dc9f0409cd9d580ad4d59
           imagePullPolicy: IfNotPresent
           command: ["/bin/evorch-pod-volume-owner", "/mnt/nix", "/mnt/home"]
           securityContext:
@@ -66,7 +66,7 @@ spec:
             requests: { cpu: 100m, memory: 256Mi, ephemeral-storage: 64Mi }
             limits: { cpu: "2", memory: 2Gi, ephemeral-storage: 1Gi }
         - name: nix-seed
-          image: ghcr.io/turtton/evorch-pod@sha256:30b8edff6e39591b8283ea9248b5a91eebbae15c0ee1b2ec496faff91f8563ca
+          image: ghcr.io/turtton/evorch-pod@sha256:a03d4b31014dbd1311e6a9196784970ca3a03199592dc9f0409cd9d580ad4d59
           imagePullPolicy: IfNotPresent
           command: ["/bin/evorch-pod-seed"]
           securityContext:
@@ -89,7 +89,7 @@ spec:
         # shell" in docs/dev/cluster-pod.md of turtton/evorch). Publish it by hand.
       containers:
         - name: core
-          image: ghcr.io/turtton/evorch-pod@sha256:30b8edff6e39591b8283ea9248b5a91eebbae15c0ee1b2ec496faff91f8563ca
+          image: ghcr.io/turtton/evorch-pod@sha256:a03d4b31014dbd1311e6a9196784970ca3a03199592dc9f0409cd9d580ad4d59
           imagePullPolicy: IfNotPresent
           command: ["/bin/evorch-pod-core"]
           # Only this container is loosened: bubblewrap needs unshare/clone with new
@@ -121,7 +121,7 @@ spec:
         # Publishes the loopback-only Web UI to the pod network (the core refuses any
         # other bind) and is where evorch-pod-setup and evorch-pod-cli are run.
         - name: aux
-          image: ghcr.io/turtton/evorch-pod@sha256:30b8edff6e39591b8283ea9248b5a91eebbae15c0ee1b2ec496faff91f8563ca
+          image: ghcr.io/turtton/evorch-pod@sha256:a03d4b31014dbd1311e6a9196784970ca3a03199592dc9f0409cd9d580ad4d59
           imagePullPolicy: IfNotPresent
           command: ["/bin/evorch-pod-aux"]
           securityContext:
