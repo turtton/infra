@@ -9,10 +9,14 @@ locals {
   userns_workers = toset(["toliworker-1", "toliworker-2", "toliworker-3"])
 
   # Talos v1.12 は machine.sysctls で指定する（v1.14 以降は SysctlConfig）。machine.sysctls は再起動なしで適用できる。
+  # net.core.fb_tunnels_only_for_init_net=1: ipip/sit/ip6_tunnel が載っている node では、新しい netns (bwrap の --unshare-net を含む) に
+  # fallback tunnel (tunl0/sit0/ip6tnl0) が付く。evorch の SDK bridge は netns に lo 以外の interface があると起動を拒否するため、
+  # init netns 以外には作らせない（効くのは新しく作る netns だけ。既存 Pod の netns は変わらない）。
   userns_sysctl_patch = yamlencode({
     machine = {
       sysctls = {
-        "user.max_user_namespaces" = "11255"
+        "user.max_user_namespaces"              = "11255"
+        "net.core.fb_tunnels_only_for_init_net" = "1"
       }
     }
   })
