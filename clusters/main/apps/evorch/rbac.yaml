@@ -1,0 +1,60 @@
+# The identity used from the operator's PC only (kubeconfig ~/.kube/evorch-remote):
+# it can exec into and read the log of evorch-0, and nothing else.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: evorch-remote
+  namespace: evorch
+  labels:
+    app: evorch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: evorch-remote
+  namespace: evorch
+  labels:
+    app: evorch
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  # exec is a WebSocket GET (the default of kubectl) or a SPDY POST.
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["get", "create"]
+    resourceNames: ["evorch-0"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+    resourceNames: ["evorch-0"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: evorch-remote
+  namespace: evorch
+  labels:
+    app: evorch
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: evorch-remote
+subjects:
+  - kind: ServiceAccount
+    name: evorch-remote
+    namespace: evorch
+---
+# A token without an expiry, filled in by the cluster; nothing secret is in Git.
+# To revoke it, delete this Secret: Flux creates a new one and the kubeconfig has
+# to be made again.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: evorch-remote-token
+  namespace: evorch
+  labels:
+    app: evorch
+  annotations:
+    kubernetes.io/service-account.name: evorch-remote
+type: kubernetes.io/service-account-token

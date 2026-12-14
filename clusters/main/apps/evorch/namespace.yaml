@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: evorch
+  labels:
+    # The core container needs seccomp Unconfined and procMount Unmasked for
+    # bubblewrap (docs/dev/cloud-sandbox-research.md §12.6 of turtton/evorch), which
+    # baseline refuses; baseline stays as warn/audit so a change is visible.
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: baseline
+    pod-security.kubernetes.io/warn-version: latest
+    pod-security.kubernetes.io/audit: baseline
+    pod-security.kubernetes.io/audit-version: latest
+  annotations:
+    # Deleting this directory must not delete the namespace and its volumes
+    # (the lane state lives on the PVCs). Back up with Longhorn before removing.
+    kustomize.toolkit.fluxcd.io/prune: disabled

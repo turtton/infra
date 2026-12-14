@@ -1,0 +1,18 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: evorch
+  namespace: evorch
+  annotations:
+    tailscale.com/funnel: "false"
+    tailscale.com/tags: "tag:evorch"
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: evorch-web
+      port:
+        number: 8080
+  tls:
+    - hosts:
+        - evorch

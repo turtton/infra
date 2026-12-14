@@ -1,0 +1,95 @@
+# Outside perimeter of the pod. What a lane may do is decided per call by evorch
+# (bubblewrap netns, review of network/unsandboxed requests, the SDK egress
+# allowlist); this only keeps the pod away from the cluster, the LAN and metadata.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: evorch
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-web-from-tailscale
+  namespace: evorch
+spec:
+  podSelector:
+    matchLabels:
+      app: evorch
+  policyTypes:
+    - Ingress
+  ingress:
+    # Only the proxy pod the Tailscale operator makes for Ingress evorch/evorch.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tailscale
+          podSelector:
+            matchLabels:
+              tailscale.com/managed: "true"
+              tailscale.com/parent-resource-type: ingress
+              tailscale.com/parent-resource-ns: evorch
+              tailscale.com/parent-resource: evorch
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: evorch
+spec:
+  podSelector:
+    matchLabels:
+      app: evorch
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-internet
+  namespace: evorch
+spec:
+  podSelector:
+    matchLabels:
+      app: evorch
+  policyTypes:
+    - Egress
+  egress:
+    # Public internet over HTTP(S) only: not the pod/service networks (10/8), the
+    # LAN (192.168/16, 172.16/12), CGNAT/Tailscale (100.64/10) or link-local and
+    # cloud metadata (169.254/16).
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+      ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 443
