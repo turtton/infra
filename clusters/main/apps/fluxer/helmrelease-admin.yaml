@@ -84,7 +84,7 @@ spec:
       admin:
         image:
           name: fluxer-admin
-          digest: sha256:00178597e9ba72de3fceb416ef6550b1e6867b0d066a5e4bdf13b6ca5cdb0ae0
+          digest: sha256:c65ddf15769a2d089a71dfa958e0ac3d99f26940c4864033086ee1966809c533
         replicas: 1
         minReadySeconds: 10
         terminationGracePeriodSeconds: 60
