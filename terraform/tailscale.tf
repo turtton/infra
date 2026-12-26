@@ -51,7 +51,6 @@ resource "tailscale_acl" "this" {
       "tag:nextcloud"           = ["tag:k8s-operator"]
       "tag:hermes"              = ["tag:k8s-operator"]
       "tag:forgejo"             = ["tag:k8s-operator"]
-      "tag:evorch"              = ["tag:k8s-operator"]
     }
 
     acls = []
@@ -191,11 +190,6 @@ resource "tailscale_acl" "this" {
         src = ["autogroup:admin"]
         dst = ["tag:forgejo"]
         ip  = ["22", "443"]
-      },
-      {
-        src = ["autogroup:admin"]
-        dst = ["tag:evorch"]
-        ip  = ["443"]
       },
       {
         src = ["tag:nix"]
